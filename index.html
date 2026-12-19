@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>PhytoBloom | Collaborators</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#edf5f6;color:#103c46;font:16px system-ui}form{max-width:390px;margin:15vh auto;padding:32px;background:white;border-radius:20px;box-shadow:0 12px 48px #07364714}h1{margin:8px 0 26px}small{color:#207c80;font-weight:bold;letter-spacing:.14em}input,button{border:1px solid #9cbac0;border-radius:8px;padding:12px;font:inherit}input,form button{width:100%;margin:8px 0}button{background:#095866;color:white;cursor:pointer}nav{padding:6px 12px;background:#103c46;color:white}nav button{padding:6px 12px;margin-right:8px}#lock{float:right}iframe{width:100%;height:calc(100dvh - 50px);border:none;background:white;display:block}output{font-size:14px} [hidden]{display:none}
+</style>
+<form><small>RESEARCH ACCESS</small><h1>PhytoBloom</h1><label>Shared password<input type="password" required autocomplete="current-password"></label><button>Unlock</button><output role="status"></output></form>
+<main hidden><nav><button id="lock">Lock</button><button id="home">Index</button><span role="status"></span></nav><iframe title="Report" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe></main>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),form=$('form'),frame=$('iframe'),statusEl=$('nav span'),decoder=new TextDecoder(),encoder=new TextEncoder();
+let key,files,current,serial=0;
+async function read(id){
+ const r=await fetch(id+'.bin',{cache:'no-store'});
+ if(!r.ok)throw Error('File unavailable');
+ const b=new Uint8Array(await r.arrayBuffer());
+ const data=await crypto.subtle.decrypt({name:'AES-GCM',iv:b.slice(0,12),additionalData:encoder.encode(id)},key,b.subarray(12));
+ return new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+}
+function download(path,bytes){
+ const a=document.createElement('a');a.download=path.split('/').pop();a.href=URL.createObjectURL(new Blob([bytes]));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+}
+async function openFile(path){
+ if(!Object.hasOwn(files,path))return;
+ const n=++serial;statusEl.textContent='Opening…';
+ try{
+ const bytes=await read(files[path]);if(n!==serial)return;
+ if(!path.endsWith('.html')){download(path,bytes);statusEl.textContent='';return}
+ let html=decoder.decode(bytes);
+ const base=new URL(path,'https://local.invalid/');
+ const urls=[];
+ for(const p of Object.keys(files)){
+ if(!/\.(png|jpeg)$/i.test(p))continue;
+ const rel=p.startsWith(path.slice(0,path.lastIndexOf('/')+1))?p.slice(path.lastIndexOf('/')+1):p;
+ if(!html.includes(rel))continue;
+ const image=await read(files[p]);if(n!==serial)return;
+ const uri=await new Promise(resolve=>{const r=new FileReader();r.onload=()=>resolve(r.result);r.readAsDataURL(new Blob([image],{type:p.endsWith('png')?'image/png':'image/jpeg'}))});
+ html=html.split(rel).join(uri);
+ }
+ if(n!==serial)return;
+ const bridge='<script>document.addEventListener("click",function(e){const a=e.target.closest("a[href]");if(!a)return;const h=a.getAttribute("href");if(!h||h.startsWith("#")||/^(data:|blob:)/i.test(h))return;if(/^https?:/i.test(h)){a.target="_blank";a.rel="noopener noreferrer";return}e.preventDefault();parent.postMessage({file:h},"*")},true)<\/script>';
+ current=base;frame.srcdoc=html.replace(/<head[^>]*>/i,m=>m+'<meta name="referrer" content="no-referrer">'+bridge);
+ statusEl.textContent='';
+ }catch(e){statusEl.textContent='Could not open file. Please retry.'}
+}
+window.addEventListener('message',e=>{
+ if(e.source!==frame.contentWindow||!current||typeof e.data?.file!=='string')return;
+ const url=new URL(e.data.file,current);if(url.origin===current.origin)openFile(decodeURIComponent(url.pathname.slice(1)));
+});
+$('#home').onclick=()=>openFile('index.html');
+$('#lock').onclick=()=>{key=files=current=null;frame.remove();location.reload()};
+window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
+form.onsubmit=async e=>{
+ e.preventDefault();$('form button').disabled=true;$('output').textContent='Unlocking…';
+ try{
+ const material=await crypto.subtle.importKey('raw',encoder.encode($('input').value.trim()),'PBKDF2',false,['deriveKey']);$('input').value='';
+ key=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',iterations:1000000,salt:Uint8Array.from(atob('FE28xe1k0Ld8KjbfgQBD8yYjJ/kTlNKs'),c=>c.charCodeAt(0))},material,{name:'AES-GCM',length:256},false,['decrypt']);
+ files=JSON.parse(decoder.decode(await read('manifest')));form.hidden=true;$('main').hidden=false;await openFile('index.html');
+ }catch(err){key=null;$('output').textContent=err.name==='OperationError'?'Incorrect password or damaged data.':'Unable to unlock. Check your connection and browser.'}
+ finally{$('form button').disabled=false}
+};
+</script></html>
