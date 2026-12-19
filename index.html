@@ -26,7 +26,7 @@ async function openFile(path){
  if(!path.endsWith('.html')){download(path,bytes);statusEl.textContent='';return}
  let html=decoder.decode(bytes);
  const base=new URL(path,'https://local.invalid/');
- const urls=[];
+ if(/nd_calibration_(250924|2602)\.html$/.test(path))return openFile('01_htmls/nd_spot_calibration.html');
  for(const p of Object.keys(files)){
  if(!/\.(png|jpeg)$/i.test(p))continue;
  const rel=p.startsWith(path.slice(0,path.lastIndexOf('/')+1))?p.slice(path.lastIndexOf('/')+1):p;
@@ -37,7 +37,7 @@ async function openFile(path){
  }
  if(n!==serial)return;
  const bridge='<script>document.addEventListener("click",function(e){const a=e.target.closest("a[href]");if(!a)return;const h=a.getAttribute("href");if(!h||h.startsWith("#")||/^(data:|blob:)/i.test(h))return;if(/^https?:/i.test(h)){a.target="_blank";a.rel="noopener noreferrer";return}e.preventDefault();parent.postMessage({file:h},"*")},true)<\/script>';
- current=base;frame.srcdoc=html.replace(/<head[^>]*>/i,m=>m+'<meta name="referrer" content="no-referrer">'+bridge);
+ current=base;frame.srcdoc=html.replace(/<html[^>]*>(?:\s*<head>)?/i,m=>m+'<meta name="referrer" content="no-referrer">'+bridge);
  statusEl.textContent='';
  }catch(e){statusEl.textContent='Could not open file. Please retry.'}
 }
